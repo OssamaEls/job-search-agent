@@ -1,0 +1,13 @@
+2 new matching job(s), 24.0h window
+
+1. [91] Backend Engineer, Example Parcels
+   Manchester · £60k–£70k/yr · perm
+   Python and PostgreSQL delivery platform; hybrid Manchester.
+   https://example.com/jobs/1
+
+2. [78] Platform Engineer, Sample Books
+   Remote, UK · salary not stated · perm
+   Strong Go and AWS match; the ad asks for one more year of experience.
+   https://example.com/jobs/2
+
+✅ healthy · 1 runs/24h · sources 3/3 ok · LLM backlog 0 · run 20260101T150000Z

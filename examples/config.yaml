@@ -1,0 +1,83 @@
+# Example settings for an invented candidate. `python agent/setup.py --init` copies this file to
+# your private folder (~/.job-agent/config.yaml). Edit that copy; changes apply on the next run.
+
+candidate:
+  # Paths are relative to the private folder.
+  scoring_guide: scoring-guide.md
+  cvs:
+    # kind: perm, contract, or any (used for both)
+    - {kind: perm, file: cv/permanent.md}
+    - {kind: contract, file: cv/contract.md}
+
+locale:
+  country: UK                # a country name JobSpy knows, e.g. UK, USA, Germany
+  adzuna_country: gb         # Adzuna's two-letter code, e.g. gb, us, de
+  currency: "£"
+  timezone: Europe/London
+  # Used to guess the pay period when an ad doesn't state it.
+  hourly_below: 150          # less than this is an hourly rate
+  daily_below: 2000          # less than this is a day rate; anything more is yearly
+  hours_per_day: 7.5         # turns hourly rates into day rates
+
+schedule:
+  name: job-agent            # prefix for the scheduled jobs and launcher files
+  cron: "0 15 * * *"         # search; after a change, run `python agent/setup.py --update`
+  health_cron: "0 9 * * *"   # health check
+  interval_hours: 24         # must match `cron`
+  lookback_cap_days: 14      # never search further back than this
+  first_run_hours: 72        # search window on the very first run
+
+searches:
+  terms:
+    - software engineer
+    - backend developer
+  locations:
+    - {name: Manchester, distance_miles: 25, remote: false}
+    - {name: United Kingdom, distance_miles: 0, remote: true}
+
+sources:
+  jobspy:
+    enabled: true
+    sites: [linkedin, indeed, google]
+    results_per_search: 30
+    fetch_description: true  # one extra request per LinkedIn ad
+  reed:                      # UK only; needs REED_API_KEY
+    enabled: true
+    results_per_search: 100
+  adzuna:                    # needs ADZUNA_APP_ID and ADZUNA_APP_KEY
+    enabled: true
+    results_per_search: 50
+
+prefilter:
+  # Case-insensitive regexes matched against the job title.
+  title_must_match_any:
+    - '(?<![a-z])(engineer|engineering|developer|programmer|architect)(?![a-z])'
+  title_exclude:
+    - '(?<![a-z])(sales|civil|structural|mechanical|recruit(er|ment))(?![a-z])'
+    - '(?<![a-z])(intern|internship|apprentice)(?![a-z])'
+  # Dropped only if the title doesn't also match title_core.
+  title_exclude_unless_core:
+    - '(?<![a-z])(qa|test(er|ing)?|sap)(?![a-z])'
+  title_core: '(?<![a-z])(backend|back-end|platform)(?![a-z])'
+  min_salary: 35000          # yearly; applied only when the ad states pay
+  min_day_rate: 250
+
+llm:
+  provider: openrouter
+  model: anthropic/claude-haiku-5.5
+  score_threshold: 70        # jobs scoring this or more are emailed
+  max_jobs_per_run: 150      # the rest wait for the next run
+  max_attempts: 3
+  # Jobs in these industries score 0 and are never emailed. Use [] for none.
+  excluded_industries:
+    - "gambling (casinos, betting)"
+    - "tobacco"
+
+email:
+  imap_host: imap.gmail.com
+  smtp_host: smtp.gmail.com
+  authserv_id: mx.google.com # the server name in your provider's Authentication-Results header; optional
+
+health:
+  max_hours_without_success: 50
+  max_run_cpu_seconds: 120

@@ -1,0 +1,25 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.key
+credentials*.json
+
+# Private files. They belong in ~/.job-agent; these lines are a second safety net.
+/config.yaml
+/cv/
+/data/
+/.job-agent/
+*.db
+*.db-*
+*.docx
+*.pdf
+
+# Python, editors, OS
+__pycache__/
+.venv/
+.pytest_cache/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
