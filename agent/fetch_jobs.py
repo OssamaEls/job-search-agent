@@ -87,15 +87,18 @@ def search_plan(cfg):
 
 # --------------------------------------------------------------------------- sources
 
-def fetch_jobspy(cfg, hours: int) -> list[dict]:
+def fetch_jobspy(cfg, hours: int, sites: dict) -> list[dict]:
+    """Fill `sites` with each site's counts: a blocked site returns no jobs without raising."""
     from jobspy import scrape_jobs  # heavy import; only when enabled
 
     scfg = cfg["sources"]["jobspy"]
     out, errors = [], []
     google_when = "since yesterday" if hours <= 24 else "in the last 3 days" if hours <= 72 else "in the last week"
     for site in scfg["sites"]:
+        st = sites[site] = {"fetched": 0, "searches": 0, "failed": 0, "error": None}
         for term, loc in search_plan(cfg):
             q = f"{term} remote" if loc["remote"] else term
+            st["searches"] += 1
             try:
                 df = scrape_jobs(
                     site_name=[site], search_term=q, location=loc["name"],
@@ -104,8 +107,15 @@ def fetch_jobspy(cfg, hours: int) -> list[dict]:
                     fetch_description=bool(scfg.get("fetch_description")),
                     google_search_term=f"{q} jobs in {loc['name']} {google_when}", verbose=0)
             except Exception as e:  # one site/term failing must not stop the rest
-                errors.append(f"{site}/{q}: {type(e).__name__}: {e}"[:300])
+                st["failed"] += 1
+                st["error"] = f"{type(e).__name__}: {e}"[:200]
+                errors.append(f"{site}/{q}: {st['error']}")
                 continue
+            if site_error := df.attrs.get("errors", {}).get(site):
+                st["failed"] += 1
+                st["error"] = str(site_error)[:200]
+                errors.append(f"{site}/{q}: {st['error']}")
+            st["fetched"] += len(df)
             for r in df.to_dict("records"):
                 period = {"yearly": "yearly", "daily": "daily", "hourly": "hourly"}.get(str(r.get("interval") or ""), None)
                 posted = r.get("date_posted")
@@ -258,8 +268,9 @@ def main() -> int:
 
     hours = math.ceil(window_hours) + 1  # small overlap; dedupe absorbs it
     days = max(1, math.ceil(hours / 24))
+    sites = {}
     sources = {
-        "jobspy": lambda: fetch_jobspy(cfg, hours),
+        "jobspy": lambda: fetch_jobspy(cfg, hours, sites),
         "reed": lambda: fetch_reed(cfg, window_from),
         "adzuna": lambda: fetch_adzuna(cfg, days),
     }
@@ -275,6 +286,8 @@ def main() -> int:
         except Exception as e:
             src_stats[name] = {"fetched": 0, "error": f"{type(e).__name__}: {e}"[:300]}
             log.error("source %s failed: %s", name, traceback.format_exc(limit=3))
+        if name == "jobspy":
+            src_stats[name]["sites"] = sites
         src_stats[name]["seconds"] = round(time.perf_counter() - t0, 1)
         log.info("source %s: %s", name, src_stats[name])
 
@@ -317,12 +330,12 @@ def main() -> int:
             r = prefilter(j, pcfg, cfg["locale"])
             dropped, kept = dropped + bool(r), kept + (not r)
 
-    # Batch = everything awaiting an LLM score (new survivors + retries of earlier failures).
+    # Batch = jobs awaiting an LLM score: retries first, then newest, so fresh jobs never wait behind a queue.
     llm = cfg["llm"]
     pending = conn.execute(
         "SELECT d.job_key, d.attempts FROM decisions d JOIN jobs j USING(job_key) "
         "WHERE d.verdict='sent' AND d.llm_score IS NULL AND d.attempts < ? "
-        "ORDER BY j.first_seen LIMIT ?", (llm["max_attempts"], llm["max_jobs_per_run"])).fetchall()
+        "ORDER BY d.attempts > 0 DESC, j.first_seen DESC, j.posted DESC LIMIT ?", (llm["max_attempts"], llm["max_jobs_per_run"])).fetchall()
     retries = sum(1 for p in pending if p["attempts"] > 0)
     batch = []
     for p in pending:

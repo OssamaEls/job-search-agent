@@ -38,13 +38,14 @@ Example email, with invented jobs:
 |---|---|
 | The PC was off | Each search starts from the last successful one, so missed days are covered (up to a limit you set). |
 | The same job is on several sites | Jobs are matched by company and title, and by link. |
+| More jobs than one run can score | The newest jobs go first, and the rest wait. |
 | AI calls cost money | Simple rules remove clear mismatches first. If nothing needs a score, the AI is not called. |
 | The AI may return bad scores | Scores are checked before saving. If one is invalid, none are saved. |
 | The AI may skip a job | That job is sent again on a later run. |
-| One job site breaks | The other sites still run, and the health check reports repeated failures. |
+| One job site breaks | The other sites still run. The health check tracks each site and reports repeated failures. |
 | Are the matches any good? | `review.py` samples accepted and rejected jobs, and you can label them good or bad. |
 
-[Hermes Agent](https://github.com/NousResearch/hermes-agent) handles scheduling, AI calls and email. [JobSpy](https://github.com/speedyapply/JobSpy) searches LinkedIn, Indeed and Google. Reed and Adzuna are searched through their APIs.
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) handles scheduling, AI calls and email. [JobSpy](https://github.com/speedyapply/JobSpy) searches LinkedIn and Indeed. Reed and Adzuna are searched through their APIs.
 
 ## Setup
 

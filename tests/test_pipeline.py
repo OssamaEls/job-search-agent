@@ -76,3 +76,51 @@ def test_health_notices_jobs_that_were_never_scored(conn, cfg):
 def test_health_notices_a_dead_source():
     runs = [{"stats_json": json.dumps({"sources": {"reed": {"fetched": 0, "error": None}}})}] * 3
     assert health.check_sources(runs)[0]["level"] == "fail"
+
+
+def test_newest_jobs_are_scored_first_but_retries_come_before_them(monkeypatch, capsys, conn, cfg):
+    cfg["llm"]["max_jobs_per_run"] = 2
+    monkeypatch.setattr(common, "load_config", lambda: cfg)
+    for key, seen, attempts in (("old", "2026-01-01", 0), ("new", "2026-01-03", 0), ("retry", "2026-01-02", 1)):
+        conn.execute("INSERT INTO jobs(job_key,first_seen) VALUES(?,?)", (key, seen))
+        conn.execute("INSERT INTO decisions(job_key,verdict,attempts) VALUES(?,'sent',?)", (key, attempts))
+    conn.commit()
+    fake_search(monkeypatch, cfg, [])
+    ctx = json.loads(search(monkeypatch, capsys).splitlines()[-1])["context"]
+    with open(ctx["batch_file"], encoding="utf-8") as fh:
+        assert [j["job_key"] for j in json.load(fh)["jobs"]] == ["retry", "new"]
+
+
+def test_a_blocked_site_is_counted(monkeypatch, cfg):
+    import jobspy
+    import pandas as pd
+
+    def fake(site_name, **kw):
+        if site_name == ["linkedin"]:
+            df = pd.DataFrame()
+            df.attrs["errors"] = {"linkedin": "429"}
+            return df
+        return pd.DataFrame([{"title": "Backend Engineer", "company": "A", "location": "Leeds"}])
+
+    monkeypatch.setattr(jobspy, "scrape_jobs", fake)
+    sites = {}
+    jobs = f.fetch_jobspy(cfg, 24, sites)
+    n = sites["indeed"]["searches"]
+    assert len(jobs) == n and sites["indeed"] == {"fetched": n, "searches": n, "failed": 0, "error": None}
+    assert sites["linkedin"] == {"fetched": 0, "searches": n, "failed": n, "error": "429"}
+
+
+def site_runs(*stats):
+    return [{"stats_json": json.dumps({"sources": {"jobspy": {"fetched": 9, "error": None, "sites": {
+        "x": dict(zip(("fetched", "searches", "failed", "error"), s))}}}})} for s in stats]
+
+
+def test_health_levels_for_each_site():
+    def level(*stats):
+        return health.check_sites(site_runs(*stats))[0]["level"]
+
+    good, blocked, dead, partial = (9, 4, 0, None), (2, 4, 3, "429"), (0, 4, 4, "429"), (8, 4, 1, "429")
+    assert level(good) == "ok" and level(partial) == "ok"
+    assert level(blocked) == "warn" and level(good, good, dead) == "warn"
+    assert level(blocked, blocked, blocked) == "fail" and level(dead, dead, dead) == "fail"
+    assert health.check_sites([{"stats_json": json.dumps({"sources": {"jobspy": {}}})}]) == []  # older runs

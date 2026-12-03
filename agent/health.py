@@ -72,7 +72,7 @@ def check_sources(runs):
     for r in runs:
         for name, s in json.loads(r["stats_json"] or "{}").get("sources", {}).items():
             per.setdefault(name, []).append(s)
-    out = []
+    out = check_sites(runs)
     for name, hist in per.items():
         err_rate = sum(1 for s in hist if s.get("error")) / len(hist)
         last3 = hist[-3:]
@@ -85,6 +85,38 @@ def check_sources(runs):
         else:
             out.append(_c(f"source {name}", "ok", f"error rate {err_rate:.0%} over {len(hist)} runs"))
     return out or [_c("sources", "warn", "no source data yet")]
+
+
+def check_sites(runs):
+    """Each site inside JobSpy. One that is blocked or broken is hidden by the others' results."""
+    per = {}
+    for r in runs:
+        sources = json.loads(r["stats_json"] or "{}").get("sources", {})
+        for site, s in (sources.get("jobspy", {}).get("sites") or {}).items():
+            per.setdefault(site, []).append(s)
+    out = []
+    for site, hist in per.items():
+        name, last3, s = f"source jobspy:{site}", hist[-3:], hist[-1]
+        blocked = [bool(x["failed"]) and x["failed"] * 2 > x["searches"] for x in last3]
+        why = f": {s['error']}" if s["error"] else ""
+        if len(last3) == 3 and all(x["fetched"] == 0 for x in last3):
+            out.append(_c(name, "fail", f"0 results for 3 runs{why}"))
+        elif len(last3) == 3 and all(blocked):
+            out.append(_c(name, "fail", f"most searches failed in each of the last 3 runs{why}"))
+        elif blocked[-1] or s["fetched"] == 0:
+            out.append(_c(name, "warn", f"last run: {s['failed']} of {s['searches']} searches failed, "
+                                        f"{s['fetched']} results{why}"))
+        else:
+            out.append(_c(name, "ok", f"last run: {s['fetched']} results, {s['failed']} of {s['searches']} searches failed"))
+    return out
+
+
+def check_queue(conn, cfg):
+    q = ("SELECT COUNT(*) FROM decisions WHERE verdict='sent' AND llm_score IS NULL AND attempts < ?")
+    waiting = conn.execute(q, (cfg["llm"]["max_attempts"],)).fetchone()[0]
+    limit = cfg["llm"]["max_jobs_per_run"]
+    level = "warn" if waiting > limit else "ok"
+    return [_c("queue", level, f"{waiting} job(s) waiting to be scored; limit is {limit} per run")]
 
 
 def check_consistency(conn, cfg):
@@ -148,7 +180,7 @@ def check_drift(conn, cfg):
 def run_checks(conn, cfg) -> list[dict]:
     runs = _recent_runs(conn)
     return (check_liveness(conn, cfg, runs) + check_coverage(runs) + check_sources(runs)
-            + check_consistency(conn, cfg) + check_resources(cfg, runs) + check_drift(conn, cfg))
+            + check_consistency(conn, cfg) + check_queue(conn, cfg) + check_resources(cfg, runs) + check_drift(conn, cfg))
 
 
 def footer(report: list[dict]) -> str:

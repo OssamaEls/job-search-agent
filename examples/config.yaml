@@ -38,7 +38,7 @@ searches:
 sources:
   jobspy:
     enabled: true
-    sites: [linkedin, indeed, google]
+    sites: [linkedin, indeed]   # google returned no jobs when last tried (December 2026)
     results_per_search: 30
     fetch_description: true  # one extra request per LinkedIn ad
   reed:                      # UK only; needs REED_API_KEY
