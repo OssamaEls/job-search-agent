@@ -4,8 +4,6 @@
 
 An AI agent that searches job sites every day, scores each new job against your CV, and emails you only the good matches.
 
-Built by Ossama El Sanharawi.
-
 ## How it works
 
 ```mermaid
