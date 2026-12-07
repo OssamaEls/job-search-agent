@@ -106,13 +106,38 @@ def test_a_blocked_site_is_counted(monkeypatch, cfg):
     sites = {}
     jobs = f.fetch_jobspy(cfg, 24, sites)
     n = sites["indeed"]["searches"]
-    assert len(jobs) == n and sites["indeed"] == {"fetched": n, "searches": n, "failed": 0, "error": None}
-    assert sites["linkedin"] == {"fetched": 0, "searches": n, "failed": n, "error": "429"}
+    assert len(jobs) == n and sites["indeed"] == {"fetched": n, "searches": n, "failed": 0, "cut_short": 0, "error": None}
+    assert sites["linkedin"] == {"fetched": 0, "searches": n, "failed": n, "cut_short": 0, "error": "429"}
+
+
+def test_per_site_overrides_and_cut_short(monkeypatch, cfg):
+    import jobspy
+    import pandas as pd
+
+    calls, sleeps = [], []
+
+    def fake(site_name, results_wanted, **kw):
+        calls.append((site_name[0], results_wanted))
+        df = pd.DataFrame([{"title": "Backend Engineer", "company": "A", "location": "Leeds"}])
+        if site_name == ["linkedin"]:
+            df.attrs["errors"] = {"linkedin": "429"}  # page 1 came back, page 2 was refused
+        return df
+
+    monkeypatch.setattr(jobspy, "scrape_jobs", fake)
+    monkeypatch.setattr(f.time, "sleep", sleeps.append)
+    cfg["sources"]["jobspy"]["per_site"] = {"linkedin": {"results_per_search": 10, "pause_seconds": 15}}
+    sites = {}
+    f.fetch_jobspy(cfg, 24, sites)
+    n = sites["linkedin"]["searches"]
+    assert {c for c in calls if c[0] == "linkedin"} == {("linkedin", 10)}
+    assert {c for c in calls if c[0] == "indeed"} == {("indeed", cfg["sources"]["jobspy"]["results_per_search"])}
+    assert sleeps == [15] * (n - 1)  # no pause before a site's first search, none for indeed
+    assert sites["linkedin"]["failed"] == sites["linkedin"]["cut_short"] == n
 
 
 def site_runs(*stats):
     return [{"stats_json": json.dumps({"sources": {"jobspy": {"fetched": 9, "error": None, "sites": {
-        "x": dict(zip(("fetched", "searches", "failed", "error"), s))}}}})} for s in stats]
+        "x": dict(zip(("fetched", "searches", "failed", "error", "cut_short"), s))}}}})} for s in stats]
 
 
 def test_health_levels_for_each_site():
@@ -124,3 +149,5 @@ def test_health_levels_for_each_site():
     assert level(blocked) == "warn" and level(good, good, dead) == "warn"
     assert level(blocked, blocked, blocked) == "fail" and level(dead, dead, dead) == "fail"
     assert health.check_sites([{"stats_json": json.dumps({"sources": {"jobspy": {}}})}]) == []  # older runs
+    throttled = (130, 14, 13, "429", 13)  # results came back, but most searches stopped after page 1
+    assert level(throttled, throttled, throttled) == "warn" and level((130, 14, 3, "429", 3)) == "ok"

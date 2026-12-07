@@ -95,14 +95,20 @@ def fetch_jobspy(cfg, hours: int, sites: dict) -> list[dict]:
     out, errors = [], []
     google_when = "since yesterday" if hours <= 24 else "in the last 3 days" if hours <= 72 else "in the last week"
     for site in scfg["sites"]:
-        st = sites[site] = {"fetched": 0, "searches": 0, "failed": 0, "error": None}
+        over = (scfg.get("per_site") or {}).get(site) or {}
+        wanted = over.get("results_per_search", scfg["results_per_search"])
+        pause = over.get("pause_seconds", 0)
+        # failed: searches that reported an error; cut_short: those of them that still returned jobs
+        st = sites[site] = {"fetched": 0, "searches": 0, "failed": 0, "cut_short": 0, "error": None}
         for term, loc in search_plan(cfg):
             q = f"{term} remote" if loc["remote"] else term
+            if st["searches"] and pause:
+                time.sleep(pause)  # spread requests out: LinkedIn answers bursts with 429
             st["searches"] += 1
             try:
                 df = scrape_jobs(
                     site_name=[site], search_term=q, location=loc["name"],
-                    distance=loc["distance_miles"] or 50, results_wanted=scfg["results_per_search"],
+                    distance=loc["distance_miles"] or 50, results_wanted=int(wanted),
                     country_indeed=cfg["locale"]["country"], hours_old=hours, description_format="markdown",
                     fetch_description=bool(scfg.get("fetch_description")),
                     google_search_term=f"{q} jobs in {loc['name']} {google_when}", verbose=0)
@@ -113,6 +119,7 @@ def fetch_jobspy(cfg, hours: int, sites: dict) -> list[dict]:
                 continue
             if site_error := df.attrs.get("errors", {}).get(site):
                 st["failed"] += 1
+                st["cut_short"] += len(df) > 0
                 st["error"] = str(site_error)[:200]
                 errors.append(f"{site}/{q}: {st['error']}")
             st["fetched"] += len(df)

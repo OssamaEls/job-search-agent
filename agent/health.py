@@ -97,17 +97,23 @@ def check_sites(runs):
     out = []
     for site, hist in per.items():
         name, last3, s = f"source jobspy:{site}", hist[-3:], hist[-1]
-        blocked = [bool(x["failed"]) and x["failed"] * 2 > x["searches"] for x in last3]
+        # A search cut short (an error after some jobs came back) is throttling, not a block.
+        blocked = [(x["failed"] - x.get("cut_short", 0)) * 2 > x["searches"] for x in last3]
         why = f": {s['error']}" if s["error"] else ""
+        cut = s.get("cut_short", 0)
         if len(last3) == 3 and all(x["fetched"] == 0 for x in last3):
             out.append(_c(name, "fail", f"0 results for 3 runs{why}"))
         elif len(last3) == 3 and all(blocked):
             out.append(_c(name, "fail", f"most searches failed in each of the last 3 runs{why}"))
         elif blocked[-1] or s["fetched"] == 0:
-            out.append(_c(name, "warn", f"last run: {s['failed']} of {s['searches']} searches failed, "
+            out.append(_c(name, "warn", f"last run: {s['failed'] - cut} of {s['searches']} searches failed, "
+                                        f"{s['fetched']} results{why}"))
+        elif cut * 2 > s["searches"]:
+            out.append(_c(name, "warn", f"throttled: last run {cut} of {s['searches']} searches cut short, "
                                         f"{s['fetched']} results{why}"))
         else:
-            out.append(_c(name, "ok", f"last run: {s['fetched']} results, {s['failed']} of {s['searches']} searches failed"))
+            out.append(_c(name, "ok", f"last run: {s['fetched']} results, {s['failed']} of {s['searches']} searches failed"
+                                      + (f" ({cut} cut short)" if cut else "")))
     return out
 
 

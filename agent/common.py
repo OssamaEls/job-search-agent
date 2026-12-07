@@ -143,6 +143,11 @@ def validate_config(cfg) -> list[str]:
         errors.append("sources: enable at least one")
     if cfg["sources"]["jobspy"]["enabled"] and not cfg["sources"]["jobspy"].get("sites"):
         errors.append("sources.jobspy.sites is missing")
+    for site, over in (cfg["sources"]["jobspy"].get("per_site") or {}).items():
+        if not isinstance(over, dict) or set(over) - {"results_per_search", "pause_seconds"}:
+            errors.append(f"sources.jobspy.per_site.{site} may only set results_per_search and pause_seconds")
+        elif not all(isinstance(v, NUM) and v >= 0 for v in over.values()):
+            errors.append(f"sources.jobspy.per_site.{site}: values must be numbers, 0 or more")
     if cfg["sources"]["reed"]["enabled"] and cfg["locale"]["country"].upper() != "UK":
         errors.append("sources.reed only covers the UK; set enabled: false")
     if cfg["sources"]["adzuna"]["enabled"] and not cfg["locale"].get("adzuna_country"):
