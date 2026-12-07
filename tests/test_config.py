@@ -56,3 +56,13 @@ def test_hermes_folder(monkeypatch, tmp_path):
     monkeypatch.setattr(common.sys, "platform", "win32")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "L"))
     assert common.hermes_home() == tmp_path / "L" / "hermes"
+
+
+@pytest.mark.parametrize("value,expect", [
+    ({"linkedin": {"pause": 5}}, "may only set"),
+    ({"linkedin": {"pause_seconds": -1}}, "0 or more"),
+    ({"linkedin": {"results_per_search": "ten"}}, "0 or more"),
+])
+def test_wrong_per_site_values_are_explained(cfg, value, expect):
+    cfg["sources"]["jobspy"]["per_site"] = value
+    assert any(expect in e for e in common.validate_config(cfg))
